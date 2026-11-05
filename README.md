@@ -9,6 +9,7 @@ This extension adds Quality Assessment (QA) scoring for chat conversations in Li
 - **QA column in the chat list** — shows QA scores and allows filling/viewing QA evaluations directly from the chat list.
 - **Agent statistics integration** — displays per-agent "QA Score" (average %) and "QA Chats" (count of evaluated chats) in the agent statistic table and department performance widget.
 - **Settings page** — configure a default internal form for QA evaluations and assign **separate surveys per department**.
+- **Combined QA column** — optionally combine selected agent evaluation forms with chat QA evaluations into a single "QA (total score)" / "QA (total evaluations)" column pair.
 - **Export support** — QA columns are included in XLS exports of agent statistics.
 
 ---
@@ -52,6 +53,30 @@ Resolution rules:
 3. If nothing is configured, the QA column is hidden.
 
 Agent statistics aggregate QA score/chats across **all** configured surveys (default + per-department).
+
+---
+
+## Combined QA column
+
+The settings page lists all active internal **agent evaluation** forms (`agent_evaluation = 1`) with checkboxes
+("Forms included in combined QA column").
+
+As soon as at least one form is selected, two extra columns appear in agent statistics / XLS export:
+
+- **QA (total score)** — exact weighted score: `SUM(attr_int_1) / total evaluations`
+- **QA (total evaluations)** — number of evaluations
+
+They combine the regular chat QA evaluations (surveys above) with the evaluations of the selected agent
+evaluation forms (`lh_abstract_form_collected.evaluated_user_id`), so both sources land in one column pair.
+
+Stored as:
+
+```php
+$data['aggregate_forms'] = array(<form_id>, <form_id>, ...);
+```
+
+Both column pairs rely on the core index `evaluated_user_id_ctime` (`evaluated_user_id`, `ctime`, `form_id`,
+`attr_int_1`) on `lh_abstract_form_collected` (added by DB update 364), so no full table scan is needed.
 
 ---
 

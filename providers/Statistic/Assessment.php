@@ -120,37 +120,131 @@ class Assessment
         return $formIds;
     }
 
+    /**
+     * Agent evaluation forms selected for the combined QA column
+     */
+    public static function getAggregateFormIds()
+    {
+        $options = self::getOptions();
+
+        $formIds = array();
+
+        if (isset($options['aggregate_forms']) && is_array($options['aggregate_forms'])) {
+            foreach ($options['aggregate_forms'] as $formId) {
+                $formId = (int)$formId;
+                if ($formId > 0 && !in_array($formId, $formIds, true)) {
+                    $formIds[] = $formId;
+                }
+            }
+        }
+
+        return $formIds;
+    }
+
+    /**
+     * Is combined QA column enabled
+     */
+    public static function hasAggregateForms()
+    {
+        return count(self::getAggregateFormIds()) > 0;
+    }
+
     public static function statisticAggregate($params)
     {
-        if (!self::hasAnyForm()) {
+        if (!self::hasAnyForm() && !self::hasAggregateForms()) {
             return;
         }
 
-        $filterAggregate = $params['filter']['filter'];
-        $filterAggregate['filterin']['`lh_chat`.`user_id`'] = array_keys($params['filter']['user_list']);
-        $filterAggregate['filterin']['`lh_abstract_form_collected`.`form_id`'] = self::getAllFormIds();
-        $filterAggregate['innerjoin']['lh_chat'] = array('`lh_abstract_form_collected`.`chat_id`','`lh_chat`.`id`');
-        $filterAggregate['group'] = '`lh_chat`.`user_id`';
-
-        $avgScore = \erLhAbstractModelFormCollected::getCount(
-            $filterAggregate,                           // $params
-            '',                                         // $operattion
-            false,                                      // $field
-            '`lh_chat`.`user_id`, MAX(`lh_abstract_form_collected`.`form_id`) as form_id, AVG(`lh_abstract_form_collected`.`attr_int_1`) as qa_score, COUNT(`lh_chat`.`id`) as qa_count',   // $rawSelect
-            false,                                      // $fetchColumn
-            true                                        // $fetchAll
-        );
-
-        // Transform $avgScore array into qa_list keyed by user_id
-        // Input:  [['user_id' => 1, 'form_id' => 6, 'qa_score' => 74.0000, 'qa_count' => 1], ...]
-        // Output: [1 => ['score' => 74.0000, 'chats' => 1, 'form_id' => 6], ...]
         $params['status_extension']['qa_list'] = [];
-        foreach ($avgScore as $row) {
-            $params['status_extension']['qa_list'][$row['user_id']] = [
-                'score' => round($row['qa_score'],2),
-                'chats' => $row['qa_count'],
-                'form_id' => (int)$row['form_id']
-            ];
+        $params['status_extension']['qa_total_list'] = [];
+
+        $avgScore = array();
+
+        if (self::hasAnyForm()) {
+
+            $filterAggregate = $params['filter']['filter'];
+            $filterAggregate['filterin']['`lh_chat`.`user_id`'] = array_keys($params['filter']['user_list']);
+            $filterAggregate['filterin']['`lh_abstract_form_collected`.`form_id`'] = self::getAllFormIds();
+            $filterAggregate['innerjoin']['lh_chat'] = array('`lh_abstract_form_collected`.`chat_id`','`lh_chat`.`id`');
+            $filterAggregate['group'] = '`lh_chat`.`user_id`';
+
+            $avgScore = \erLhAbstractModelFormCollected::getCount(
+                $filterAggregate,                           // $params
+                '',                                         // $operattion
+                false,                                      // $field
+                '`lh_chat`.`user_id`, MAX(`lh_abstract_form_collected`.`form_id`) as form_id, AVG(`lh_abstract_form_collected`.`attr_int_1`) as qa_score, SUM(`lh_abstract_form_collected`.`attr_int_1`) as qa_sum, COUNT(`lh_chat`.`id`) as qa_count',   // $rawSelect
+                false,                                      // $fetchColumn
+                true                                        // $fetchAll
+            );
+
+            // Transform $avgScore array into qa_list keyed by user_id
+            // Input:  [['user_id' => 1, 'form_id' => 6, 'qa_score' => 74.0000, 'qa_count' => 1], ...]
+            // Output: [1 => ['score' => 74.0000, 'chats' => 1, 'form_id' => 6], ...]
+            foreach ($avgScore as $row) {
+                $params['status_extension']['qa_list'][$row['user_id']] = [
+                    'score' => round($row['qa_score'],2),
+                    'chats' => $row['qa_count'],
+                    'form_id' => (int)$row['form_id']
+                ];
+            }
+        }
+
+        // Combined column: regular chat QA evaluations + selected agent evaluation forms
+        if (self::hasAggregateForms()) {
+
+            $totalList = array();
+
+            foreach ($avgScore as $row) {
+                $userId = (int)$row['user_id'];
+                $totalList[$userId] = array(
+                    'sum' => (float)$row['qa_sum'],
+                    'count' => (int)$row['qa_count'],
+                );
+            }
+
+            $filterEvaluation = array(
+                'filterin' => array(
+                    '`lh_abstract_form_collected`.`form_id`' => self::getAggregateFormIds(),
+                    '`lh_abstract_form_collected`.`evaluated_user_id`' => array_keys($params['filter']['user_list']),
+                ),
+                'filtergt' => array('`lh_abstract_form_collected`.`evaluated_user_id`' => 0),
+                'group' => '`lh_abstract_form_collected`.`evaluated_user_id`',
+            );
+
+            if (isset($params['filter']['filter']['filtergte']['time'])) {
+                $filterEvaluation['filtergte']['`lh_abstract_form_collected`.`ctime`'] = (int)$params['filter']['filter']['filtergte']['time'];
+            }
+
+            if (isset($params['filter']['filter']['filterlte']['time'])) {
+                $filterEvaluation['filterlte']['`lh_abstract_form_collected`.`ctime`'] = (int)$params['filter']['filter']['filterlte']['time'];
+            }
+
+            $evaluationRows = \erLhAbstractModelFormCollected::getCount(
+                $filterEvaluation,
+                '',
+                false,
+                '`lh_abstract_form_collected`.`evaluated_user_id` AS user_id, SUM(`lh_abstract_form_collected`.`attr_int_1`) AS qa_sum, COUNT(*) AS qa_count',
+                false,
+                true
+            );
+
+            foreach ($evaluationRows as $row) {
+                $userId = (int)$row['user_id'];
+
+                if (!isset($totalList[$userId])) {
+                    $totalList[$userId] = array('sum' => 0, 'count' => 0);
+                }
+
+                $totalList[$userId]['sum'] += (float)$row['qa_sum'];
+                $totalList[$userId]['count'] += (int)$row['qa_count'];
+            }
+
+            foreach ($totalList as $userId => $total) {
+                $params['status_extension']['qa_total_list'][$userId] = array(
+                    'score' => $total['count'] > 0 ? round($total['sum'] / $total['count'], 2) : 0,
+                    'count' => $total['count'],
+                );
+            }
         }
     }
 
@@ -159,12 +253,16 @@ class Assessment
         $params['item']['qaChats'] = $params['status_extension']['qa_list'][$params['item']['userId']]['chats'] ?? 0;
         $params['item']['qaScore'] = $params['status_extension']['qa_list'][$params['item']['userId']]['score'] ?? 0;
         $params['item']['qaFormId'] = $params['status_extension']['qa_list'][$params['item']['userId']]['form_id'] ?? 0;
+        $params['item']['qaTotalChats'] = $params['status_extension']['qa_total_list'][$params['item']['userId']]['count'] ?? 0;
+        $params['item']['qaTotalScore'] = $params['status_extension']['qa_total_list'][$params['item']['userId']]['score'] ?? 0;
     }
 
     public static function statisticAggregateAvg($params)
     {
         $params['attr'][] = 'qaChats';
         $params['attr'][] = 'qaScore';
+        $params['attr'][] = 'qaTotalChats';
+        $params['attr'][] = 'qaTotalScore';
     }
 
     public static function statisticXLSColumn($params)
@@ -173,6 +271,13 @@ class Assessment
         $params['xls']->getActiveSheet()->setCellValueByColumnAndRow($params['last_column'], 2, 'QA Chats');
         $params['last_column']++;
         $params['xls']->getActiveSheet()->setCellValueByColumnAndRow($params['last_column'], 2, 'QA Score');
+
+        if (self::hasAggregateForms()) {
+            $params['last_column']++;
+            $params['xls']->getActiveSheet()->setCellValueByColumnAndRow($params['last_column'], 2, 'QA (total score)');
+            $params['last_column']++;
+            $params['xls']->getActiveSheet()->setCellValueByColumnAndRow($params['last_column'], 2, 'QA (total evaluations)');
+        }
     }
 
     public static function statisticXLSColumnValue($params)
@@ -181,6 +286,13 @@ class Assessment
         $params['xls']->getActiveSheet()->setCellValueByColumnAndRow($params['key'], $params['i'], $params['item']->qaChats);
         $params['key']++;
         $params['xls']->getActiveSheet()->setCellValueByColumnAndRow($params['key'], $params['i'], $params['item']->qaScore);
+
+        if (self::hasAggregateForms()) {
+            $params['key']++;
+            $params['xls']->getActiveSheet()->setCellValueByColumnAndRow($params['key'], $params['i'], $params['item']->qaTotalScore);
+            $params['key']++;
+            $params['xls']->getActiveSheet()->setCellValueByColumnAndRow($params['key'], $params['i'], $params['item']->qaTotalChats);
+        }
     }
 
     public static function performanceColumns($params)

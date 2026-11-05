@@ -6,7 +6,21 @@ $qaOptions = erLhcoreClassModelChatConfig::fetch('lhcqa_options');
 $data = (array)$qaOptions->data;
 
 $internalForms = erLhAbstractModelForm::getList(array(
-    'filter' => array('active' => 1,'form_type' => erLhAbstractModelForm::FORM_TYPE_INTERNAL),
+    'filter' => array(
+            'agent_evaluation' => 0,
+            'active' => 1,
+            'form_type' => erLhAbstractModelForm::FORM_TYPE_INTERNAL
+        ),
+    'limit' => false,
+    'sort' => 'name ASC'
+));
+
+$evaluationForms = erLhAbstractModelForm::getList(array(
+    'filter' => array(
+            'agent_evaluation' => 1,
+            'active' => 1,
+            'form_type' => erLhAbstractModelForm::FORM_TYPE_INTERNAL
+        ),
     'limit' => false,
     'sort' => 'name ASC'
 ));
@@ -35,6 +49,7 @@ if (isset($_POST['StoreOptions'])) {
             'filter' => array(
                 'id' => (int)$form->form_id,
                 'active' => 1,
+                'agent_evaluation' => 0,
                 'form_type' => erLhAbstractModelForm::FORM_TYPE_INTERNAL
             )
         ));
@@ -79,6 +94,25 @@ if (isset($_POST['StoreOptions'])) {
 
     $data['survey'] = $survey;
 
+    // Forms whose evaluations are combined with chat QA evaluations into one column
+    $aggregateForms = array();
+    $allowedForms = array();
+
+    foreach ($evaluationForms as $evaluationForm) {
+        $allowedForms[] = (int)$evaluationForm->id;
+    }
+
+    if (isset($_POST['aggregate_forms']) && is_array($_POST['aggregate_forms'])) {
+        foreach ($_POST['aggregate_forms'] as $aggregateFormId) {
+            $aggregateFormId = (int)$aggregateFormId;
+            if ($aggregateFormId > 0 && in_array($aggregateFormId, $allowedForms, true) && !in_array($aggregateFormId, $aggregateForms, true)) {
+                $aggregateForms[] = $aggregateFormId;
+            }
+        }
+    }
+
+    $data['aggregate_forms'] = $aggregateForms;
+
     $qaOptions->explain = '';
     $qaOptions->type = 0;
     $qaOptions->hidden = 1;
@@ -94,6 +128,8 @@ if (isset($_POST['StoreOptions'])) {
 $tpl->set('qa_options', $data);
 
 $tpl->set('forms', $internalForms);
+
+$tpl->set('evaluation_forms', $evaluationForms);
 
 $Result['content'] = $tpl->fetch();
 

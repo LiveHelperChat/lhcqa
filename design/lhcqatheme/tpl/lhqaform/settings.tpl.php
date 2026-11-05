@@ -43,6 +43,21 @@
     </div>
 
     <div class="form-group">
+        <label><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('lhcqa/module', 'Forms included in combined QA column'); ?></label>
+        <small class="text-muted d-block mb-2"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('lhcqa/module', 'Selected agent evaluation forms will be combined with the regular chat QA evaluations into a single "QA (total score)" and "QA (total evaluations)" column pair in agent statistics.'); ?></small>
+        <?php if (empty($evaluation_forms)) : ?>
+            <div class="text-muted"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('lhcqa/module', 'No active internal agent evaluation forms found.'); ?></div>
+        <?php else : ?>
+            <?php foreach ($evaluation_forms as $evaluationForm) : ?>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="aggregate_forms[]" id="aggregate_forms_<?php echo (int)$evaluationForm->id?>" value="<?php echo (int)$evaluationForm->id?>" <?php echo in_array((int)$evaluationForm->id, isset($qa_options['aggregate_forms']) ? $qa_options['aggregate_forms'] : array(), true) ? 'checked="checked"' : ''?>>
+                    <label class="form-check-label" for="aggregate_forms_<?php echo (int)$evaluationForm->id?>"><?php echo htmlspecialchars($evaluationForm->name); ?></label>
+                </div>
+            <?php endforeach; ?>
+        <?php endif; ?>
+    </div>
+
+    <div class="form-group">
         <label><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('lhcqa/module', 'Highlight options (JSON)'); ?></label>
         <textarea name="highlight_options" class="form-control form-control-sm" rows="12"><?php echo htmlspecialchars(json_encode(isset($qa_options['highlight_options']) ? $qa_options['highlight_options'] : new stdClass(), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)); ?></textarea>
         <small class="text-muted">Example:</small>
