@@ -184,6 +184,7 @@ class Assessment
                 $params['status_extension']['qa_list'][$row['user_id']] = [
                     'score' => round($row['qa_score'],2),
                     'chats' => $row['qa_count'],
+                    'sum' => (float)$row['qa_sum'],
                     'form_id' => (int)$row['form_id']
                 ];
             }
@@ -243,6 +244,7 @@ class Assessment
                 $params['status_extension']['qa_total_list'][$userId] = array(
                     'score' => $total['count'] > 0 ? round($total['sum'] / $total['count'], 2) : 0,
                     'count' => $total['count'],
+                    'sum' => $total['sum'],
                 );
             }
         }
@@ -252,9 +254,11 @@ class Assessment
     {
         $params['item']['qaChats'] = $params['status_extension']['qa_list'][$params['item']['userId']]['chats'] ?? 0;
         $params['item']['qaScore'] = $params['status_extension']['qa_list'][$params['item']['userId']]['score'] ?? 0;
+        $params['item']['qaSum'] = $params['status_extension']['qa_list'][$params['item']['userId']]['sum'] ?? 0;
         $params['item']['qaFormId'] = $params['status_extension']['qa_list'][$params['item']['userId']]['form_id'] ?? 0;
         $params['item']['qaTotalChats'] = $params['status_extension']['qa_total_list'][$params['item']['userId']]['count'] ?? 0;
         $params['item']['qaTotalScore'] = $params['status_extension']['qa_total_list'][$params['item']['userId']]['score'] ?? 0;
+        $params['item']['qaTotalSum'] = $params['status_extension']['qa_total_list'][$params['item']['userId']]['sum'] ?? 0;
     }
 
     public static function statisticAggregateAvg($params)
