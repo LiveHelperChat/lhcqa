@@ -62,7 +62,7 @@ if (isset($_POST['StoreOptions'])) {
     if ($form->hasValidData('highlight_options') && $form->highlight_options != '') {
         $decoded = json_decode($form->highlight_options, true);
         if (is_array($decoded)) {
-            $data['highlight_options'] = $decoded;
+            $data['highlight_options'] = \LiveHelperChatExtension\lhcqa\providers\Statistic\Assessment::sanitizeHighlightOptions($decoded);
         }
     } else {
         $data['highlight_options'] = array();

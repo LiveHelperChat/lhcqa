@@ -24,7 +24,7 @@
             <?php endif; ?>
 
             <?php foreach (erLhAbstractModelSubjectChat::getList(array('filter' => array('chat_id' => $chat->id))) as $subject) :?>
-                <span class="badge bg-info fs12 me-1" <?php if ($subject->subject->color != '') : ?>style="background-color:#<?php echo htmlspecialchars($subject->subject->color)?>!important;" <?php endif;?> ><?php echo htmlspecialchars($subject->subject)?></span>
+                <span class="badge bg-info fs12 me-1" <?php if ($subject->subject->color != '' && preg_match('/^[0-9a-fA-F]{3,8}$/', (string)$subject->subject->color)) : ?>style="background-color:#<?php echo htmlspecialchars($subject->subject->color)?>!important;" <?php endif;?> ><?php echo htmlspecialchars($subject->subject)?></span>
             <?php endforeach; ?>
         </div>
 
@@ -47,23 +47,39 @@
          </div>
 
          <script>
-            var highlightOptions = <?php echo json_encode(!empty($highlight_options) ? $highlight_options : array()); ?>;
+            var highlightOptions = <?php echo json_encode(!empty($highlight_options) ? $highlight_options : new stdClass(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+
+            function qaIsValidType(type) {
+                return typeof type === 'string' && /^[A-Za-z0-9_]{1,100}$/.test(type);
+            }
+
+            function qaIsValidMsgId(msgId) {
+                return /^[0-9]+$/.test(String(msgId));
+            }
+
+            function buildPopoverAction(typeKey, action, chat_id, icon, label, extraClass) {
+                return $('<a href="#" class="d-block qa-popover-action"></a>')
+                    .addClass(extraClass || '')
+                    .attr({'data-qa-type': typeKey, 'data-qa-action': action, 'data-qa-chat': chat_id})
+                    .append($('<i class="material-icons"></i>').text(icon))
+                    .append(document.createTextNode(label || ''));
+            }
 
             function buildPopoverContent(msg_id, chat_id) {
                 var types = ($('#msg-' + msg_id).attr('data-qa-quoted') || '');
-                var html = '';
+                var container = $('<div></div>');
                 for (var typeKey in highlightOptions) {
-                    if (highlightOptions.hasOwnProperty(typeKey)) {
-                        var opt = highlightOptions[typeKey];
+                    if (highlightOptions.hasOwnProperty(typeKey) && qaIsValidType(typeKey)) {
+                        var opt = highlightOptions[typeKey] || {};
                         if (types.indexOf(typeKey + ',') !== -1) {
-                            html += '<a href="#" class="d-block qa-popover-action" data-qa-type="' + typeKey + '" data-qa-action="remove" data-qa-chat="' + chat_id + '"><i class="material-icons">&#xe5cd;</i>' + opt.remove + '</a>';
-                            html += '<a href="#" class="d-block mt-1 qa-popover-action" data-qa-type="' + typeKey + '" data-qa-action="update" data-qa-chat="' + chat_id + '"><i class="material-icons">&#xE244;</i>' + opt.update + '</a>';
+                            container.append(buildPopoverAction(typeKey, 'remove', chat_id, '\ue5cd', opt.remove));
+                            container.append(buildPopoverAction(typeKey, 'update', chat_id, '\ue244', opt.update, 'mt-1'));
                         } else {
-                            html += '<a href="#" class="d-block qa-popover-action" data-qa-type="' + typeKey + '" data-qa-action="add" data-qa-chat="' + chat_id + '"><i class="material-icons">&#xE244;</i>' + opt.add + '</a>';
+                            container.append(buildPopoverAction(typeKey, 'add', chat_id, '\ue244', opt.add));
                         }
                     }
                 }
-                return html;
+                return container.html();
             }
 
             $('#preview-messages-'+<?php echo $chat->id?>+' > .message-row:not([qt])').on('mouseup',{chat_id:<?php echo $chat->id?>, that : lhinst}, function(e){
@@ -100,6 +116,7 @@
                     $('.qa-popover-action').off('click').on('click', function(){
                         var qaType = $(this).attr('data-qa-type');
                         var qaAction = $(this).attr('data-qa-action');
+                        if (!qaIsValidType(qaType) || !highlightOptions.hasOwnProperty(qaType) || !qaIsValidMsgId(msg_id)) return false;
                         var msgRow = $('#msg-' + msg_id);
 
  
@@ -159,6 +176,7 @@
     <div class="col-6 p-0 d-flex flex-column" style="min-height:0">
         <script>
             function showQuoteBadge(msgRow, type, text) {
+                if (!qaIsValidType(type)) return;
                 var msgBody = msgRow.find('.msg-body');
                 if (!msgBody.length) return;
                 var badgesContainer = msgBody.find('.qa-quote-badges');
@@ -167,10 +185,14 @@
                     msgBody.append(badgesContainer);
                 }
                 badgesContainer.find('[data-qa-badge-type="' + type + '"]').remove();
-                var badge = $('<span class="badge bg-warning text-dark me-1 mb-1" data-qa-badge-type="' + type + '"><i class="material-icons fs12 me-1">format_quote</i>' + $('<span>').text(text).html() + '</span>');
+                var badge = $('<span class="badge bg-warning text-dark me-1 mb-1"></span>')
+                    .attr('data-qa-badge-type', type)
+                    .append('<i class="material-icons fs12 me-1">format_quote</i>')
+                    .append(document.createTextNode(text == null ? '' : String(text)));
                 badgesContainer.append(badge);
             }
             function hideQuoteBadge(msgRow, type) {
+                if (!qaIsValidType(type)) return;
                 var msgBody = msgRow.find('.msg-body');
                 if (!msgBody.length) return;
                 msgBody.find('[data-qa-badge-type="' + type + '"]').remove();
@@ -182,11 +204,12 @@
             function applyQuoteHighlights(quotes) {
                 if (!quotes || !quotes.length) return;
                 quotes.forEach(function(q) {
+                    if (!q || !qaIsValidType(q.type) || !qaIsValidMsgId(q.msg_id)) return;
                     var msgRow = $('#msg-' + q.msg_id);
                     if (!msgRow.length) return;
                     var quotedTypes = (msgRow.attr('data-qa-quoted') || '');
                     if (quotedTypes.indexOf(q.type + ',') === -1) {
-                        if (q.bgClass) msgRow.addClass(q.bgClass);
+                        if (typeof q.bgClass === 'string' && /^[A-Za-z0-9_\- ]{1,200}$/.test(q.bgClass)) msgRow.addClass(q.bgClass);
                         msgRow.attr('data-qa-quoted', quotedTypes + q.type + ',');
                         if (q.text) showQuoteBadge(msgRow, q.type, q.text);
                     }

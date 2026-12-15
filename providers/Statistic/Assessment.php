@@ -28,6 +28,34 @@ class Assessment
     }
 
     /**
+     * Sanitize highlight options: keys must be identifiers, labels plain strings.
+     * Input:  ['qa_spelling_remarks' => ['add' => '...', 'update' => '...', 'remove' => '...']]
+     */
+    public static function sanitizeHighlightOptions($options)
+    {
+        $clean = array();
+
+        if (!is_array($options)) {
+            return $clean;
+        }
+
+        foreach ($options as $key => $labels) {
+            if (!is_string($key) || !preg_match('/^[A-Za-z0-9_]{1,100}$/', $key) || !is_array($labels)) {
+                continue;
+            }
+
+            $item = array();
+            foreach (array('add', 'update', 'remove') as $labelKey) {
+                $item[$labelKey] = isset($labels[$labelKey]) && is_scalar($labels[$labelKey]) ? mb_substr((string)$labels[$labelKey], 0, 200) : '';
+            }
+
+            $clean[$key] = $item;
+        }
+
+        return $clean;
+    }
+
+    /**
      * Default QA survey (form_id)
      */
     public static function getDefaultFormId()
